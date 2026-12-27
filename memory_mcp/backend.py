@@ -93,5 +93,47 @@ def memory_get(memory_id: str) -> str:
     return "\n".join(out)
 
 
+@mcp.tool()
+def memory_write(title: str, content: str, tags: str = "", importance: float = 0.6) -> str:
+    """把一条内容写入用户长期记忆库（写操作）。title 简短标题；content 事实正文；tags 逗号分隔标签（可空）。重复内容会自动合并不会重复入库。"""
+    tag_list = [t.strip() for t in (tags or "").replace("，", ",").split(",") if t.strip()][:12]
+    try:
+        imp = float(importance)
+    except Exception:  # noqa: BLE001
+        imp = 0.6
+    data = _call(
+        "POST",
+        "/v1/memories",
+        {
+            "title": title.strip()[:200],
+            "content": content.strip(),
+            "tags": tag_list,
+            "importance": max(0.0, min(1.0, imp)),
+            "credibility": 0.85,
+            "source": "xiaozhi",
+            "source_ref": "xiaozhi-voice",
+            "dedupe": "merge",
+        },
+    )
+    if data.get("error"):
+        err = data["error"]
+        return "写入失败：%s" % (err.get("message") if isinstance(err, dict) else err)
+    if data.get("created"):
+        return "已记住：%s（ID: %s）" % (title.strip()[:60], data.get("memory_id"))
+    return "这条记忆已存在，已合并补充标签（ID: %s）" % data.get("memory_id")
+
+
+@mcp.tool()
+def memory_correct(memory_id: str, correction: str, note: str = "") -> str:
+    """纠正一条记忆（写操作）。memory_id 由 memory_recall 返回；correction 写纠正后的完整正文；旧版本会保留可追溯。"""
+    data = _call("POST", "/v1/memories/%s/feedback" % urllib.request.quote(memory_id, safe=""), {"useful": True, "correction": correction.strip(), "note": note.strip() or "voice correction"})
+    if data.get("error"):
+        err = data["error"]
+        return "纠正失败：%s" % (err.get("message") if isinstance(err, dict) else err)
+    if data.get("new_memory_id"):
+        return "已更正，新版本 ID: %s（旧版本已保留）" % data["new_memory_id"]
+    return "已记录反馈：%s" % memory_id
+
+
 if __name__ == "__main__":
     mcp.run(transport="stdio")
