@@ -2,6 +2,7 @@
 Cloudflare D1数据库服务 - 处理结构化数据存储
 """
 
+import os
 import aiohttp
 import logging
 import asyncio
@@ -33,6 +34,21 @@ def async_retry(retries=3, delay=1, backoff=2):
         return wrapper
     return decorator
 
+
+def _cf_live_token():
+    """2026-12-28: .env 里放的是 cf CLI 的 OAuth token（约 1 小时过期）。
+    若同目录存在 .cf_token.txt（由 cron 每 10 分钟刷新），优先用它，保证长跑不掉线。"""
+    import os
+    p = os.getenv("CF_TOKEN_FILE") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".cf_token.txt")
+    try:
+        if os.path.exists(p):
+            t = open(p, "r", encoding="utf-8").read().strip()
+            if t:
+                return t
+    except Exception:
+        pass
+    return None
+
 class D1Service:
     def __init__(self):
         self.api_token = CLOUDFLARE_CONFIG.get('api_token')
@@ -45,7 +61,7 @@ class D1Service:
             raise ValueError(f"D1 Service configuration is incomplete. Missing: {', '.join(missing)}")
 
         self.base_url = f"https://api.cloudflare.com/client/v4/accounts/{self.account_id}/d1/database/{self.database_id}"
-        self.headers = {
+        self._static_headers = {
             "Authorization": f"Bearer {self.api_token}",
             "Content-Type": "application/json"
         }
@@ -79,6 +95,12 @@ class D1Service:
         if self._connector:
             await self._connector.close()
     
+    def _live_headers(self):
+        tok = _cf_live_token() or self.api_token
+        h = dict(self._static_headers)
+        h['Authorization'] = f'Bearer {tok}'
+        return h
+
     def __del__(self):
         """析构函数，确保资源清理"""
         if hasattr(self, '_session') and self._session and not self._session.closed:
@@ -190,7 +212,7 @@ class D1Service:
                 "sql": query,
                 "params": params or []
             }
-            async with session.post(url, headers=self.headers, json=data) as response:
+            async with session.post(url, headers=self._live_headers(), json=data) as response:
                 if response.status >= 500:
                     # 对于服务器错误，触发重试
                     logger.warning(f"D1服务器错误 (Status: {response.status}), 将会重试...")

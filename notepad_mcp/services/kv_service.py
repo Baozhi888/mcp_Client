@@ -2,6 +2,7 @@
 Cloudflare KV服务 - 处理文件存储
 """
 
+import os
 import aiohttp
 import logging
 import json
@@ -11,13 +12,28 @@ from config import CLOUDFLARE_CONFIG
 
 logger = logging.getLogger('KV_SERVICE')
 
+
+def _cf_live_token():
+    """2026-12-28: .env 里放的是 cf CLI 的 OAuth token（约 1 小时过期）。
+    若同目录存在 .cf_token.txt（由 cron 每 10 分钟刷新），优先用它，保证长跑不掉线。"""
+    import os
+    p = os.getenv("CF_TOKEN_FILE") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".cf_token.txt")
+    try:
+        if os.path.exists(p):
+            t = open(p, "r", encoding="utf-8").read().strip()
+            if t:
+                return t
+    except Exception:
+        pass
+    return None
+
 class KVService:
     def __init__(self):
         self.api_token = CLOUDFLARE_CONFIG['api_token']
         self.account_id = CLOUDFLARE_CONFIG['account_id']
         self.namespace_id = CLOUDFLARE_CONFIG['kv_namespace_id']
         self.base_url = f"https://api.cloudflare.com/client/v4/accounts/{self.account_id}/storage/kv/namespaces/{self.namespace_id}"
-        self.headers = {
+        self._static_headers = {
             "Authorization": f"Bearer {self.api_token}",
             "Content-Type": "application/json"
         }
@@ -60,6 +76,12 @@ class KVService:
         if self._connector:
             await self._connector.close()
     
+    def _live_headers(self):
+        tok = _cf_live_token() or self.api_token
+        h = dict(self._static_headers)
+        h['Authorization'] = f'Bearer {tok}'
+        return h
+
     def __del__(self):
         """析构函数，确保资源清理"""
         if hasattr(self, '_session') and self._session and not self._session.closed:
@@ -74,7 +96,7 @@ class KVService:
             # 尝试获取一个测试键，以验证连接
             session = await self.get_session()
             url = f"{self.base_url}/values/test_connection"
-            async with session.get(url, headers=self.headers) as response:
+            async with session.get(url, headers=self._live_headers()) as response:
                 return response.status in [200, 404] # 404表示键不存在，但连接正常
         except Exception as e:
             logger.error(f"KV connection check failed: {e}")
@@ -88,15 +110,15 @@ class KVService:
             # 对于KV，直接put原始数据或字符串
             if isinstance(value, dict) or isinstance(value, list):
                 payload = json.dumps(value)
-                headers = self.headers.copy()
+                headers = self._live_headers().copy()
                 headers["Content-Type"] = "application/json"
             elif isinstance(value, bytes):
                 payload = value
-                headers = self.headers.copy()
+                headers = self._live_headers().copy()
                 headers["Content-Type"] = "application/octet-stream"
             else:
                 payload = str(value)
-                headers = self.headers.copy()
+                headers = self._live_headers().copy()
                 headers["Content-Type"] = "text/plain"
 
             async with session.put(url, headers=headers, data=payload) as response:
@@ -118,7 +140,7 @@ class KVService:
         try:
             session = await self.get_session()
             url = f"{self.base_url}/values/{key}"
-            async with session.get(url, headers=self.headers) as response:
+            async with session.get(url, headers=self._live_headers()) as response:
                 if response.status == 200:
                     # 获取原始内容
                     content = await response.read()
@@ -143,7 +165,7 @@ class KVService:
         try:
             session = await self.get_session()
             url = f"{self.base_url}/values/{key}"
-            async with session.get(url, headers=self.headers) as response:
+            async with session.get(url, headers=self._live_headers()) as response:
                 if response.status == 200:
                     # 尝试解析JSON，如果失败则返回文本
                     content_type = response.headers.get('Content-Type', '')
@@ -164,7 +186,7 @@ class KVService:
         try:
             session = await self.get_session()
             url = f"{self.base_url}/values/{key}"
-            async with session.delete(url, headers=self.headers) as response:
+            async with session.delete(url, headers=self._live_headers()) as response:
                 if response.status == 200:
                     return True
                 logger.error(f"Failed to delete value {key}: {await response.text()}")
@@ -230,7 +252,7 @@ class KVService:
             session = await self.get_session()
             url = f"{self.base_url}/keys"
             params = {"prefix": prefix} if prefix else {}
-            async with session.get(url, headers=self.headers, params=params) as response:
+            async with session.get(url, headers=self._live_headers(), params=params) as response:
                 if response.status == 200:
                     data = await response.json()
                     return data.get("result", [])

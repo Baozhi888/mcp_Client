@@ -55,3 +55,7 @@ test/
 .google_key/
 gmail_credentials.json
 token.json
+.cf_token.txt
+.cf_token.txt.tmp
+.env.bak*
+scripts/sync_cf_token.log

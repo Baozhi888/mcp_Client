@@ -53,9 +53,14 @@ class GmailService:
     """Gmail服务类，提供邮件收发功能"""
 
     def __init__(self):
-        self.scopes = [
-            'https://www.googleapis.com/auth/gmail.modify'
-        ]
+        # 2026-12-28: 现成凭据只授了 gmail.readonly，允许用 GMAIL_SCOPES 覆盖（逗号分隔）
+        _env_scopes = os.getenv('GMAIL_SCOPES', '').strip()
+        if _env_scopes:
+            self.scopes = [x.strip() for x in _env_scopes.split(',') if x.strip()]
+        else:
+            self.scopes = [
+                'https://www.googleapis.com/auth/gmail.modify'
+            ]
         self.service = None
         self.api_timeout = GMAIL_CONFIG.get('api_timeout', 60) # 从配置中获取API超时
         self._initialization_attempted = False

@@ -28,6 +28,7 @@ services:
 
   # 统一管道服务（使用 mcp_pipe.py 托管多个 MCP 脚本）
   mcp-pipe:
+    image: mcp-pipe:rebuild-20261125
     build:
       context: .
       dockerfile: mcp-pipe/Dockerfile
@@ -70,7 +71,17 @@ services:
       RECONNECT_TIMEOUT: ${RECONNECT_TIMEOUT}
       GMAIL_SENDER_NAME: ${GMAIL_SENDER_NAME}
       GMAIL_SENDER_EMAIL: ${GMAIL_SENDER_EMAIL:-}
+      GMAIL_SCOPES: ${GMAIL_SCOPES:-}
       GMAIL_DUPLICATE_WINDOW_SECONDS: ${GMAIL_DUPLICATE_WINDOW_SECONDS:-120}
+      MAIL_RESEND_API_KEY: ${MAIL_RESEND_API_KEY:-}
+      MAIL_FROM: ${MAIL_FROM:-xiaokeai@statemeta.com}
+      MAIL_FROM_NAME: ${MAIL_FROM_NAME:-小可爱}
+      MAIL_DEFAULT_TO: ${MAIL_DEFAULT_TO:-kj331704@gmail.com}
+      MAIL_MAX_ATTACH_MB: ${MAIL_MAX_ATTACH_MB:-20}
+      MAIL_IMAP_HOST: ${MAIL_IMAP_HOST:-mail3.serv00.com}
+      MAIL_IMAP_PORT: ${MAIL_IMAP_PORT:-993}
+      MAIL_IMAP_USER: ${MAIL_IMAP_USER:-xiaokeai@statemeta.com}
+      MAIL_IMAP_PASS: ${MAIL_IMAP_PASS:-}
       REMINDER_CHECK_INTERVAL: ${REMINDER_CHECK_INTERVAL:-60}
       CLOUDFLARE_API_TOKEN: ${CLOUDFLARE_API_TOKEN}
       CLOUDFLARE_ACCOUNT_ID: ${CLOUDFLARE_ACCOUNT_ID}
@@ -117,6 +128,7 @@ services:
         max-file: "3"
     networks:
       - mcp_network
+      - cliproxyapi_default
     profiles: ["mcp-pipe"]
 
   # 记事本MCP服务
@@ -233,3 +245,5 @@ volumes:
 networks:
   mcp_network:
     driver: bridge
+  cliproxyapi_default:
+    external: true
