@@ -284,6 +284,7 @@ ENDPOINT_KEYS = {
     'scripts/si_mcp_proxy.py': 'MCP_ENDPOINT_SI',
     'codex_mcp/backend.py': 'MCP_ENDPOINT_CODEX',
     'mail_mcp/backend.py': 'MCP_ENDPOINT_MAIL',
+    'memory_mcp/backend.py': 'MCP_ENDPOINT_MEMORY',
 }
 
 def endpoint_for(script, default):
