@@ -77,6 +77,8 @@ python mcp_pipe.py <mcp_script1> [<mcp_script2> ...]
 """
 
 import asyncio
+from concurrent.futures import ThreadPoolExecutor
+from urllib.parse import urlsplit, parse_qs
 import websockets
 import subprocess
 import logging
@@ -275,11 +277,37 @@ async def connect_to_server(uri, mcp_script):
         raise
 
 
+ENDPOINT_KEYS = {
+    'calculator.py': 'MCP_ENDPOINT_CALCULATOR',
+    'notepad_mcp/notepad_mcp_fixed.py': 'MCP_ENDPOINT_NOTEPAD',
+    'xiaozhi-websearch/websearch_optimized.py': 'MCP_ENDPOINT_WEBSEARCH',
+    'scripts/si_mcp_proxy.py': 'MCP_ENDPOINT_SI',
+    'codex_mcp/backend.py': 'MCP_ENDPOINT_CODEX',
+    'mail_mcp/backend.py': 'MCP_ENDPOINT_MAIL',
+}
+
+def endpoint_for(script, default):
+    key = ENDPOINT_KEYS.get(os.path.normpath(script))
+    value = os.getenv(key, '').strip() if key else ''
+    if not value:
+        return default
+    try:
+        u = urlsplit(value)
+        if (u.scheme == 'wss' and u.netloc == 'api.xiaozhi.me' and
+                u.path.rstrip('/') == '/mcp' and parse_qs(u.query).get('token')):
+            return value
+    except ValueError:
+        pass
+    raise ValueError(f'Invalid Xiaozhi endpoint in {key}')
+
 async def main(mcp_scripts, endpoint_url):
     """管理多个 MCP 脚本并发运行"""
+    # Two blocking pipe readers per service; leave workers for DNS and reconnects.
+    asyncio.get_running_loop().set_default_executor(
+        ThreadPoolExecutor(max_workers=2 * len(mcp_scripts) + 6))
     tasks = []
     for script in mcp_scripts:
-        tasks.append(asyncio.create_task(connect_with_retry_for_script(endpoint_url, script)))
+        tasks.append(asyncio.create_task(connect_with_retry_for_script(endpoint_for(script, endpoint_url), script)))
 
     # 等待所有任务完成（正常情况下是不会退出的，除非所有脚本都退出或异常）
     await asyncio.gather(*tasks)
